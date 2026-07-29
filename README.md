@@ -9,6 +9,11 @@ A colorful, self-contained Geometry-Dash-style rhythm platformer made with Pygam
 - Auto-running cube with responsive jumping and rotation
 - Spikes, blocks, bounce orbs, and animated fireball hazards
 - Neon parallax scenery, particle trails, explosions, and grid effects
+- A randomized neon color palette on every attempt
+- Animated cube flame trails, fireballs, and larger collision explosions
+- Built-in synthesized music plus jump, orb, explosion, and victory sounds
+- Persistent custom cube pictures chosen from PNG, JPG, or WebP files
+- User-selected animated GIF backgrounds behind the neon scenery
 - Stage selection with unlock progression
 - Keyboard and mouse controls
 - No external art or audio assets required
@@ -24,6 +29,10 @@ python main.py
 
 - `Space`, `Up`, `W`, or left click: jump
 - `P`: pause or resume
+- `M`: toggle music and sound effects
+- `C` on the menu: choose a picture for the cube
+- `B` on the menu: choose an animated GIF background
+- `X` on the menu: restore the default cube and background
 - `Esc`: return to the stage menu; press again to quit
 - `Left` / `Right` or `A` / `D`: choose an unlocked stage
 - `Enter`: start or continue

@@ -4,3 +4,4 @@ __pycache__/
 venv/
 .vscode/
 assets/*_chroma.png
+player_profile.json
