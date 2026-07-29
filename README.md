@@ -1,17 +1,14 @@
-﻿# Prism Rush
+﻿# Neon Apex
 
-A colorful, self-contained Geometry-Dash-style rhythm platformer made with Pygame. Dash through ten increasingly fast stages, each designed as a one-minute run, while dodging spikes, blocks, energy orbs, and animated fireballs.
+A 10-stage arcade racing game made with Pygame Community Edition. Choose from five realistic overhead car models, race rival drivers, and dodge barriers and rocks as the courses get faster and busier.
 
 ## Features
 
-- 10 themed, progressively harder stages
-- 60 seconds of play per stage
-- Auto-running cube with responsive jumping and rotation
-- Spikes, blocks, bounce orbs, and animated fireball hazards
-- Neon parallax scenery, particle trails, explosions, and grid effects
-- Stage selection with unlock progression
-- Keyboard and mouse controls
-- No external art or audio assets required
+- Five selectable player cars with original sprite artwork
+- Realistic top-down sprites used for the player and rival traffic
+- 10 progressively faster and longer stages
+- Traffic cars, road hazards, collisions, health, scoring, and passing bonuses
+- Car-selection garage, countdown, pause, retry, stage-clear, and championship screens
 
 ## Run
 
@@ -22,12 +19,26 @@ python main.py
 
 ## Controls
 
-- `Space`, `Up`, `W`, or left click: jump
+- Garage: `Left` / `Right` or `A` / `D` selects a car; `Enter` starts
+- Race: `Left` / `Right` or `A` / `D` steers
 - `P`: pause or resume
-- `Esc`: return to the stage menu; press again to quit
-- `Left` / `Right` or `A` / `D`: choose an unlocked stage
-- `Enter`: start or continue
+- `R`: retry after wrecking
+- `Esc`: return to the garage; press again to quit
+- `Enter`: continue after completing a stage
 
-Survive until the progress bar reaches 100% to unlock the next stage. A collision automatically restarts the current stage after the explosion animation.
+The car can survive four collisions. Fill the race progress meter to unlock the next stage.
 
-Prism Rush is an original fan-made game inspired by one-button rhythm platformers. It does not include assets from Geometry Dash.
+## Tests
+
+Install the development dependencies and run both suites:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+The tests use Pygame's headless display mode and cover assets, stages, spawning, collisions, car selection, pause/retry flows, rendering, and complete 10-stage progression.
+
+## Difficulty algorithm
+
+Difficulty follows a smooth stage curve from 1 through 10. Later stages increase road and rival speed, shorten traffic and obstacle spawn intervals, permit more simultaneous rivals, and raise the score multiplier. Spawn intervals and traffic counts have safety caps so the road remains playable.

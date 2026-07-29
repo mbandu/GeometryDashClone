@@ -2,3 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.vscode/
+assets/*_chroma.png
+.vscode/
+assets/*_chroma.png
