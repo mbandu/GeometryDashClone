@@ -60,26 +60,26 @@ def label(surf,font,msg,color,pos,shadow=True):
 
 class Hazard:
     def __init__(self,x,kind):
-        self.x=float(x); self.kind=kind; self.phase=random.random()*math.tau
+        self.x=float(x); self.kind=kind; self.phase=random.random()*math.tau; self.ground_y=GROUND
         self.w,self.h={"spike":(42,42),"double":(82,42),"block":(50,62),"fire":(44,44),"orb":(38,38)}[kind]
     @property
     def y(self):
-        if self.kind=="fire": return GROUND-100-abs(math.sin(self.phase))*100
-        if self.kind=="orb": return GROUND-125
-        return GROUND-self.h
+        if self.kind=="fire": return self.ground_y-100-abs(math.sin(self.phase))*100
+        if self.kind=="orb": return self.ground_y-125
+        return self.ground_y-self.h
     @property
     def rect(self): return pygame.Rect(int(self.x+8),int(self.y+7),self.w-16,self.h-8)
     def update(self,dt,speed):
         self.x-=speed*dt
         if self.kind=="fire": self.phase+=dt*4
     def draw(self,surf,st):
-        x,y=int(self.x),int(self.y)
+        x,y=int(self.x),int(self.y);ground=int(self.ground_y)
         if self.kind in ("spike","double"):
             for i in range(2 if self.kind=="double" else 1):
                 px=x+i*40
-                pygame.draw.polygon(surf,INK,[(px-3,GROUND),(px+21,y-4),(px+45,GROUND)])
-                pygame.draw.polygon(surf,st.accent,[(px+2,GROUND),(px+21,y+4),(px+40,GROUND)])
-                pygame.draw.line(surf,WHITE,(px+21,y+8),(px+21,GROUND-8),3)
+                pygame.draw.polygon(surf,INK,[(px-3,ground),(px+21,y-4),(px+45,ground)])
+                pygame.draw.polygon(surf,st.accent,[(px+2,ground),(px+21,y+4),(px+40,ground)])
+                pygame.draw.line(surf,WHITE,(px+21,y+8),(px+21,ground-8),3)
         elif self.kind=="block":
             pygame.draw.rect(surf,INK,(x-4,y-4,self.w+8,self.h+8))
             pygame.draw.rect(surf,st.accent,(x,y,self.w,self.h))
@@ -171,7 +171,7 @@ class Game:
     def reset(self):
         self.y=GROUND-46; self.vy=0.; self.angle=0.; self.grounded=True; self.time=0.; self.timer=1.5
         self.hazards=[]; self.trail=[]; self.flames=[]; self.dead=.0; self.flash=0.
-        self.visual=random_theme(STAGES[self.stage])
+        self.visual=random_theme(STAGES[self.stage]);self.track_scroll=0.;self.y=self.track_y(228)-46
     def start(self,n):
         self.stage=n; self.choice=n; self.attempt+=1; self.reset(); self.state="play"
     @property
@@ -180,13 +180,24 @@ class Game:
         if self.state=="play" and self.grounded:
             self.vy=-650; self.grounded=False
             if self.audio:self.sounds["jump"].play()
-            for _ in range(14): self.particles.append([228,GROUND-5,random.uniform(-130,30),random.uniform(-130,-25),.5,self.visual.glow,random.randint(3,7)])
+            for _ in range(14): self.particles.append([228,self.track_y(228)-5,random.uniform(-130,30),random.uniform(-130,-25),.5,self.visual.glow,random.randint(3,7)])
     def spawn(self):
         st=STAGES[self.stage]; kinds=["spike","spike","block","double"]+(["fire","fire"] if st.fire else [])
         kind=random.choice(kinds); x=W+60; self.hazards.append(Hazard(x,kind))
         if self.stage>=3 and random.random()<.28: self.hazards.append(Hazard(x+145,"spike" if kind!="spike" else "block"))
         if self.stage>=6 and random.random()<.16: self.hazards.append(Hazard(x+265,"orb"))
         self.timer=st.gap*random.uniform(.9,1.3)
+    def track_y(self,x):
+        """Height of the smooth scrolling course at a screen x-coordinate."""
+        world=self.track_scroll+x
+        segment=360.;index=int(world//segment);phase=(world%segment)/segment
+        levels=(0,-62,-24,-92,-38,12,-70,-12)
+        a=levels[index%len(levels)];b=levels[(index+1)%len(levels)]
+        ease=phase*phase*(3-2*phase)
+        stage_num=self.stage if self.state!="menu" else self.choice
+        stage_scale=.55+stage_num*.055
+        rolling=math.sin(world/145+stage_num*.7)*13+math.sin(world/310)*10
+        return max(365,min(565,GROUND+(a+(b-a)*ease+rolling)*stage_scale))
     def explode(self):
         if self.state!="play": return
         self.state="dead"; self.dead=1.; self.flash=.42; st=self.visual
@@ -198,10 +209,11 @@ class Game:
     def update(self,dt):
         st=STAGES[self.stage]; self.offset=(self.offset+st.speed*dt*.22)%180
         if self.state=="play":
-            self.time+=dt; self.timer-=dt
+            self.time+=dt; self.timer-=dt; self.track_scroll+=st.speed*dt
             if self.timer<=0:self.spawn()
-            self.vy+=1720*dt; self.y+=self.vy*dt
-            if self.y>=GROUND-46:self.y=GROUND-46;self.vy=0;self.grounded=True;self.angle=round(self.angle/90)*90
+            self.vy+=1720*dt;self.y+=self.vy*dt;self.grounded=False
+            player_ground=self.track_y(228)
+            if self.y>=player_ground-46:self.y=player_ground-46;self.vy=0;self.grounded=True;self.angle=round(self.angle/90)*90
             else:self.angle=(self.angle+390*dt)%360
             self.trail.append([210,self.y+23,.42]);self.trail=self.trail[-18:]
             for _ in range(2):
@@ -209,7 +221,7 @@ class Game:
                                     random.uniform(-180,-90),random.uniform(-35,35),random.uniform(.18,.42),
                                     random.choice(((255,45,15),(255,130,20),(255,235,75)))])
             for h in self.hazards[:]:
-                h.update(dt,st.speed)
+                h.update(dt,st.speed);h.ground_y=self.track_y(h.x+h.w/2)
                 if h.x < -120:self.hazards.remove(h)
                 elif h.rect.colliderect(self.player_rect):
                     if h.kind=="orb" and self.vy>-150:
@@ -231,6 +243,65 @@ class Game:
             if f[4]<=0:self.flames.remove(f)
         for t in self.trail:t[0]-=st.speed*dt;t[2]-=dt
         self.trail=[t for t in self.trail if t[2]>0];self.flash=max(0,self.flash-dt)
+    def scenery(self,st):
+        """Draw stage-specific animated structures, hills, oceans, and vehicles."""
+        stage=self.stage if self.state!="menu" else self.choice
+        now=pygame.time.get_ticks()/1000
+        scene=stage%4
+        if scene==0:  # Neon city structures
+            for i,x in enumerate(range(-30,W+100,105)):
+                height=90+(i*37+stage*19)%155;px=x-int(self.offset*.55)%105
+                color=mix(st.sky,st.accent,.28+(i%3)*.08)
+                pygame.draw.rect(self.screen,color,(px,GROUND-height,78,height))
+                pygame.draw.rect(self.screen,st.glow,(px+8,GROUND-height+10,62,5))
+                for wy in range(GROUND-height+25,GROUND-15,22):
+                    for wx in range(px+10,px+65,18):
+                        if (wx+wy+i)%3:pygame.draw.rect(self.screen,mix(st.glow,WHITE,.25),(wx,wy,7,9),border_radius=2)
+                if i%3==0:pygame.draw.line(self.screen,st.accent,(px+39,GROUND-height),(px+39,GROUND-height-38),3)
+        elif scene==1:  # Ocean, waves, islands, and boats
+            horizon=365
+            pygame.draw.rect(self.screen,mix(st.sky,(20,135,210),.62),(0,horizon,W,GROUND-horizon))
+            for row in range(5):
+                y=horizon+18+row*30
+                points=[]
+                for x in range(-20,W+25,20):
+                    points.append((x,y+int(math.sin(x*.025+now*2.2+row)*7)))
+                pygame.draw.lines(self.screen,mix(st.glow,WHITE,.22),False,points,3)
+            for i in range(3):
+                bx=(W+180-(now*(35+i*13)+i*370)%(W+360))-120
+                by=horizon+48+i*35
+                pygame.draw.polygon(self.screen,INK,[(bx,by),(bx+72,by),(bx+58,by+22),(bx+12,by+22)])
+                pygame.draw.polygon(self.screen,st.accent,[(bx+30,by),(bx+30,by-35),(bx+60,by)])
+                pygame.draw.line(self.screen,WHITE,(bx+30,by-37),(bx+30,by),3)
+        elif scene==2:  # Rolling hills and wind turbines
+            for layer in range(3):
+                color=mix(st.ground,st.glow,.12+layer*.1);base=GROUND-15-layer*42
+                points=[(-80,GROUND)]
+                for x in range(-80,W+160,120):
+                    y=base-int(35*math.sin((x+self.offset*(layer+1))*.012+layer))
+                    points.append((x,y))
+                points.extend([(W+80,GROUND),(-80,GROUND)]);pygame.draw.polygon(self.screen,color,points)
+            for i in range(4):
+                tx=100+i*310-int(self.offset*.18)%310;ty=350+(i%2)*35
+                pygame.draw.line(self.screen,WHITE,(tx,ty),(tx,GROUND-35),5)
+                for blade in range(3):
+                    a=now*1.7+blade*math.tau/3
+                    pygame.draw.line(self.screen,st.glow,(tx,ty),(tx+int(math.cos(a)*45),ty+int(math.sin(a)*45)),6)
+                pygame.draw.circle(self.screen,st.accent,(tx,ty),8)
+        else:  # Animated hover-vehicle highway
+            pygame.draw.line(self.screen,mix(st.glow,WHITE,.35),(0,385),(W,385),5)
+            pygame.draw.line(self.screen,mix(st.accent,WHITE,.25),(0,445),(W,445),4)
+            for lane in range(2):
+                for i in range(4):
+                    direction=1 if lane==0 else -1
+                    vx=(i*320+direction*now*(90+stage*7))%(W+260)-130
+                    if direction<0:vx=W-vx
+                    vy=350+lane*65
+                    pygame.draw.ellipse(self.screen,INK,(vx,vy,105,34))
+                    pygame.draw.ellipse(self.screen,st.accent if i%2 else st.glow,(vx+5,vy+4,95,24))
+                    pygame.draw.rect(self.screen,mix(st.sky,WHITE,.45),(vx+30,vy-5,45,15),border_radius=8)
+                    pygame.draw.circle(self.screen,WHITE,(int(vx+18),vy+31),4)
+                    pygame.draw.circle(self.screen,WHITE,(int(vx+87),vy+31),4)
     def background(self):
         st=self.visual if self.state!="menu" else self.themes[self.choice];self.screen.fill(st.sky)
         if self.video_frames:
@@ -245,13 +316,20 @@ class Game:
             base=380+row*48;spacing=150+row*30;off=int(self.offset*(row+1)*.32);pts=[(-100,GROUND)]
             for x in range(-100,W+220,spacing):pts.extend([(x-off,base),(x+spacing//2-off,base-80+row*15)])
             pts.append((W+150,GROUND));pygame.draw.polygon(self.screen,mix(st.sky,st.ground,.35+row*.18),pts)
+        self.scenery(st)
         for x in range(-100,W+200,180):
             px=x-int(self.offset);pygame.draw.circle(self.screen,mix(st.sky,st.glow,.28),(px,170),54,5)
             pygame.draw.line(self.screen,mix(st.sky,st.glow,.35),(px,116),(px,GROUND),3)
-        pygame.draw.rect(self.screen,st.ground,(0,GROUND,W,H-GROUND));pygame.draw.line(self.screen,WHITE,(0,GROUND),(W,GROUND),4)
-        pygame.draw.line(self.screen,st.accent,(0,GROUND+8),(W,GROUND+8),5);off=int(self.offset*2)%64
-        for x in range(-64,W+64,64):pygame.draw.line(self.screen,mix(st.ground,st.glow,.33),(x-off,GROUND),(x-off-70,H),2)
-        for y in range(GROUND+28,H,28):pygame.draw.line(self.screen,mix(st.ground,st.accent,.25),(0,y),(W,y),2)
+        course=[(x,int(self.track_y(x))) for x in range(-20,W+41,20)]
+        pygame.draw.polygon(self.screen,st.ground,course+[(W+40,H),(-20,H)])
+        pygame.draw.lines(self.screen,INK,False,[(x,y-3) for x,y in course],10)
+        pygame.draw.lines(self.screen,WHITE,False,course,4)
+        pygame.draw.lines(self.screen,st.accent,False,[(x,y+8) for x,y in course],5)
+        off=int(self.offset*2)%64
+        for x in range(-64,W+64,64):
+            px=x-off;top=int(self.track_y(px))+12
+            pygame.draw.line(self.screen,mix(st.ground,st.glow,.38),(px,top),(px-70,H),2)
+        for y in range(575,H,25):pygame.draw.line(self.screen,mix(st.ground,st.accent,.3),(0,y),(W,y),2)
     def player(self):
         st=self.visual
         for x,y,vx,vy,life,color in self.flames:

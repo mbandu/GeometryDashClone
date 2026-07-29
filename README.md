@@ -14,6 +14,8 @@ A colorful, self-contained Geometry-Dash-style rhythm platformer made with Pygam
 - Built-in synthesized music plus jump, orb, explosion, and victory sounds
 - Persistent custom cube pictures chosen from PNG, JPG, or WebP files
 - User-selected animated GIF backgrounds behind the neon scenery
+- Animated city structures, ocean waves and boats, rolling hills, wind turbines, and hover vehicles
+- A scrolling course with curved hills, valleys, ramps, and elevated segments
 - Stage selection with unlock progression
 - Keyboard and mouse controls
 - No external art or audio assets required
