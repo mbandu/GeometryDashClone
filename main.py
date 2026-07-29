@@ -1,147 +1,200 @@
-﻿"""Neon Apex: ten-stage sprite-based arcade racing."""
+﻿"""Prism Rush: a colorful 10-stage one-button platformer."""
 import math, random
-from pathlib import Path
 from dataclasses import dataclass
 import pygame
-W,H,FPS=1000,700,60; L,R,LANES=205,795,4; LW=(R-L)/LANES
-WHITE=(245,248,255); INK=(7,9,17); CYAN=(35,225,255); RED=(255,69,88); GOLD=(255,211,61); GREEN=(75,235,143)
-NAMES=["Crimson Veloce","Azure Phantom","Golden Thunder","Emerald Rally","Pearl Spectre"]
-@dataclass(frozen=True)
-class Stage: name:str; goal:int; speed:float; cars:float; hazards:float; grass:tuple; road:tuple
-@dataclass(frozen=True)
-class Difficulty:
- speed:float; traffic_interval:float; hazard_interval:float
- rival_min:float; rival_max:float; max_rivals:int; score_multiplier:float
 
-def difficulty_for(stage_index):
- """Return smoothly scaled gameplay values for a zero-based stage index."""
- if not 0 <= stage_index < len(STAGES):raise ValueError("stage index must be between 0 and 9")
- stage=STAGES[stage_index];progress=stage_index/(len(STAGES)-1);curve=progress**1.15
- return Difficulty(stage.speed*(1+.08*curve),max(.42,stage.cars*(1-.12*curve)),max(1.05,stage.hazards*(1-.10*curve)),1.5+1.1*curve,5.2+2.8*curve,4+int(curve*4),1+curve)
-STAGES=[Stage("Rookie Run",900,7,1.25,2.8,(72,126,86),(45,49,58)),Stage("Coastal Chase",1100,7.6,1.15,2.6,(70,122,146),(48,51,62)),Stage("Sunset Sprint",1300,8.1,1.05,2.45,(143,82,75),(52,49,62)),Stage("Night Shift",1500,8.7,.98,2.3,(30,42,75),(37,39,50)),Stage("Desert Dash",1700,9.3,.9,2.15,(151,122,67),(58,51,48)),Stage("Rain Circuit",1900,9.8,.83,2,(42,72,83),(38,44,52)),Stage("Mountain Rush",2100,10.4,.76,1.85,(62,91,70),(42,44,49)),Stage("Neon Highway",2350,11,.7,1.7,(45,25,70),(35,34,48)),Stage("Thunder Road",2600,11.6,.64,1.55,(32,48,55),(35,38,44)),Stage("Apex Finale",3000,12.3,.58,1.42,(70,29,50),(32,32,42))]
-def label(s,f,msg,c,p,shadow=True):
- im=f.render(msg,True,c);q=im.get_rect(center=p)
- if shadow:s.blit(f.render(msg,True,INK),q.move(3,3))
- s.blit(im,q)
-def lx(n):return L+n*LW+(LW-58)/2
-def load_cars():
- sheet=pygame.image.load(str(Path(__file__).parent/'assets'/'cars.png')).convert_alpha();sw,sh=sheet.get_size();out=[]
- for i in range(5):
-  x=i*sw//5; cell=sheet.subsurface((x,0,(i+1)*sw//5-x,sh)).copy();box=cell.get_bounding_rect(min_alpha=20);cell=cell.subsurface(box).copy();out.append(pygame.transform.smoothscale(cell,(58,104)))
- return out
-def load_obstacles():
- sheet=pygame.image.load(str(Path(__file__).parent/'assets'/'obstacles.png')).convert_alpha();sw,sh=sheet.get_size();out=[]
- for i in range(4):
-  x=i*sw//4;cell=sheet.subsurface((x,0,(i+1)*sw//4-x,sh)).copy();box=cell.get_bounding_rect(min_alpha=20);cell=cell.subsurface(box).copy();out.append(pygame.transform.smoothscale(cell,(58,58)))
- return out
-class Car:
- def __init__(self,lane,y,model,speed=0,player=False):self.x=float(lx(lane));self.y=float(y);self.lane=lane;self.model=model;self.speed=speed;self.player=player
- @property
- def rect(self):return pygame.Rect(int(self.x+8),int(self.y+5),42,94)
- def draw(self,s,sprites):
-  s.blit(sprites[self.model],(int(self.x),int(self.y)))
-  if self.player:pygame.draw.rect(s,CYAN,(int(self.x-3),int(self.y-3),64,110),2,border_radius=15)
+W,H,FPS,GROUND=1100,650,60,535
+WHITE=(248,250,255); INK=(9,11,24)
+
+@dataclass(frozen=True)
+class Stage:
+    name:str; sky:tuple; ground:tuple; accent:tuple; glow:tuple; speed:int; gap:float; fire:bool=False
+
+STAGES=[
+ Stage("First Light",(24,35,92),(34,53,115),(31,232,255),(113,255,210),300,1.35),
+ Stage("Candy Circuit",(89,28,112),(133,37,118),(255,80,190),(255,218,73),320,1.25),
+ Stage("Lava Leap",(86,19,31),(126,29,25),(255,91,38),(255,210,48),335,1.18,True),
+ Stage("Aqua Pulse",(12,64,105),(16,101,125),(31,239,222),(88,170,255),350,1.12),
+ Stage("Pixel Jungle",(17,73,51),(30,112,63),(116,255,83),(255,231,72),365,1.08),
+ Stage("Solar Flare",(111,45,17),(155,69,20),(255,170,36),(255,68,70),380,1.02,True),
+ Stage("Violet Void",(30,17,73),(58,25,102),(174,76,255),(46,233,255),395,.98),
+ Stage("Cyber Storm",(12,29,55),(20,51,85),(45,255,149),(255,66,160),410,.94,True),
+ Stage("Rainbow Rift",(68,21,74),(32,72,108),(255,220,55),(53,241,255),425,.90,True),
+ Stage("Inferno Finale",(55,8,25),(96,16,34),(255,49,76),(255,194,38),445,.86,True)]
+def mix(a,b,t): return tuple(int(x+(y-x)*t) for x,y in zip(a,b))
+def label(surf,font,msg,color,pos,shadow=True):
+    img=font.render(msg,True,color); r=img.get_rect(center=pos)
+    if shadow: surf.blit(font.render(msg,True,INK),r.move(4,4))
+    surf.blit(img,r)
+
 class Hazard:
- def __init__(self,lane):self.x=lx(lane)+5;self.y=-60.;self.kind=random.randrange(4)
- @property
- def rect(self):return pygame.Rect(int(self.x),int(self.y),48,48)
- def draw(self,s,sprites):
-  s.blit(sprites[self.kind],(int(self.x-5),int(self.y-5)))
+    def __init__(self,x,kind):
+        self.x=float(x); self.kind=kind; self.phase=random.random()*math.tau
+        self.w,self.h={"spike":(42,42),"double":(82,42),"block":(50,62),"fire":(44,44),"orb":(38,38)}[kind]
+    @property
+    def y(self):
+        if self.kind=="fire": return GROUND-100-abs(math.sin(self.phase))*100
+        if self.kind=="orb": return GROUND-125
+        return GROUND-self.h
+    @property
+    def rect(self): return pygame.Rect(int(self.x+8),int(self.y+7),self.w-16,self.h-8)
+    def update(self,dt,speed):
+        self.x-=speed*dt
+        if self.kind=="fire": self.phase+=dt*4
+    def draw(self,surf,st):
+        x,y=int(self.x),int(self.y)
+        if self.kind in ("spike","double"):
+            for i in range(2 if self.kind=="double" else 1):
+                px=x+i*40
+                pygame.draw.polygon(surf,INK,[(px-3,GROUND),(px+21,y-4),(px+45,GROUND)])
+                pygame.draw.polygon(surf,st.accent,[(px+2,GROUND),(px+21,y+4),(px+40,GROUND)])
+                pygame.draw.line(surf,WHITE,(px+21,y+8),(px+21,GROUND-8),3)
+        elif self.kind=="block":
+            pygame.draw.rect(surf,INK,(x-4,y-4,self.w+8,self.h+8))
+            pygame.draw.rect(surf,st.accent,(x,y,self.w,self.h))
+            pygame.draw.rect(surf,st.glow,(x+9,y+9,self.w-18,self.h-18),4)
+        elif self.kind=="orb":
+            pygame.draw.circle(surf,INK,(x+19,y+19),23)
+            pygame.draw.circle(surf,st.glow,(x+19,y+19),18)
+            pygame.draw.circle(surf,WHITE,(x+19,y+19),8)
+        else:
+            cx,cy=x+22,y+22
+            for rad,col in ((31,(255,40,32)),(23,(255,110,24)),(14,(255,225,60)),(6,WHITE)):
+                pygame.draw.circle(surf,col,(cx,cy),rad)
+            for i in range(7):
+                a=self.phase+i*math.tau/7
+                pygame.draw.line(surf,(255,75,20),(cx,cy),(cx+int(math.cos(a)*36),cy+int(math.sin(a)*36)),7)
+
 class Game:
- def __init__(self):
-  pygame.init();pygame.display.set_caption("Neon Apex - 10 Stage Racing");self.screen=pygame.display.set_mode((W,H));self.clock=pygame.time.Clock();self.sprites=load_cars();self.obstacle_sprites=load_obstacles();self.big=pygame.font.SysFont("arialblack",56);self.title=pygame.font.SysFont("arialblack",32);self.font=pygame.font.SysFont("arial",22,bold=True);self.small=pygame.font.SysFont("consolas",16,bold=True);self.state="menu";self.selected=0;self.stage=0;self.best=1;self.particles=[];self.reset()
- def reset(self):self.player=Car(1,H-145,self.selected,player=True);self.rivals=[];self.blocks=[];self.distance=0.;self.health=100;self.score=0;self.passed=0;self.offset=0.;self.ct=.5;self.ht=2.;self.inv=0.;self.count=3.
- def start(self,n=0):self.stage=n;self.reset();self.state="play"
- def spawn(self):
-  d=difficulty_for(self.stage)
-  if len(self.rivals)>=d.max_rivals:return
-  free=[i for i in range(LANES) if all(not(c.lane==i and c.y<170) for c in self.rivals)]
-  if free:self.rivals.append(Car(random.choice(free),-115,random.choice([i for i in range(5) if i!=self.selected]),random.uniform(d.rival_min,d.rival_max)))
- def crash(self,q):
-  if self.inv:return
-  self.health-=25;self.inv=1.5;self.score=max(0,self.score-150)
-  for _ in range(20):self.particles.append([q.centerx,q.centery,random.uniform(-5,5),random.uniform(-5,3),random.uniform(.3,.8),random.choice((RED,GOLD,WHITE))])
-  if self.health<=0:self.state="dead"
- def update(self,dt):
-  if self.count>0:self.count-=dt;return
-  st=STAGES[self.stage];d=difficulty_for(self.stage);k=pygame.key.get_pressed();turn=330*dt
-  if k[pygame.K_LEFT]or k[pygame.K_a]:self.player.x-=turn
-  if k[pygame.K_RIGHT]or k[pygame.K_d]:self.player.x+=turn
-  self.player.x=max(L+8,min(R-66,self.player.x));self.offset=(self.offset+d.speed*12*dt)%80;self.distance+=d.speed*5.7*dt;self.score+=int(d.speed*dt*6*d.score_multiplier);self.inv=max(0,self.inv-dt);self.ct-=dt;self.ht-=dt
-  if self.ct<=0:self.spawn();self.ct=d.traffic_interval*random.uniform(.72,1.25)
-  if self.ht<=0:
-   busy={c.lane for c in self.rivals if c.y<160};free=[i for i in range(LANES) if i not in busy]
-   if free:self.blocks.append(Hazard(random.choice(free)))
-   self.ht=d.hazard_interval*random.uniform(.8,1.25)
-  for c in self.rivals[:]:
-   c.y+=max(2.5,d.speed+4.5-c.speed)*11.25*dt
-   if c.rect.colliderect(self.player.rect):self.crash(c.rect)
-   if c.y>H+110:self.rivals.remove(c);self.passed+=1;self.score+=100
-  for b in self.blocks[:]:
-   b.y+=d.speed*13*dt
-   if b.rect.colliderect(self.player.rect):self.crash(b.rect)
-   if b.y>H+70:self.blocks.remove(b)
-  for p in self.particles[:]:
-   p[0]+=p[2];p[1]+=p[3];p[3]+=.18;p[4]-=dt
-   if p[4]<=0:self.particles.remove(p)
-  if self.distance>=st.goal:self.best=max(self.best,min(10,self.stage+2));self.state="victory" if self.stage==9 else "clear"
- def world(self):
-  st=STAGES[self.stage];self.screen.fill(st.grass);pygame.draw.rect(self.screen,(205,205,195),(L-14,0,R-L+28,H));pygame.draw.rect(self.screen,st.road,(L,0,R-L,H))
-  for side in (L-13,R+1):
-   for y in range(-40,H+40,40):pygame.draw.rect(self.screen,RED if((y+int(self.offset))//40)%2 else WHITE,(side,(y+int(self.offset))%760-40,13,40))
-  for lane in range(1,LANES):
-   x=int(L+lane*LW)
-   for y in range(-80,H+80,80):pygame.draw.rect(self.screen,(205,207,205),(x-3,(y+int(self.offset))%800-80,6,42),border_radius=3)
-  for b in self.blocks:b.draw(self.screen,self.obstacle_sprites)
-  for c in self.rivals:c.draw(self.screen,self.sprites)
-  if not(self.inv and int(self.inv*12)%2):self.player.draw(self.screen,self.sprites)
-  for p in self.particles:pygame.draw.circle(self.screen,p[5],(int(p[0]),int(p[1])),max(1,int(p[4]*6)))
-  self.hud()
- def hud(self):
-  st=STAGES[self.stage];p=min(1,self.distance/st.goal);v=pygame.Surface((190,195),pygame.SRCALPHA);v.fill((5,8,16,215));self.screen.blit(v,(8,12));self.screen.blit(self.font.render(f"STAGE {self.stage+1}/10",True,CYAN),(20,22));self.screen.blit(self.small.render(st.name.upper(),True,WHITE),(20,55));self.screen.blit(self.small.render(f"SCORE  {self.score:06}",True,WHITE),(20,88));self.screen.blit(self.small.render(f"PASSED {self.passed:03}",True,WHITE),(20,116));pygame.draw.rect(self.screen,(40,45,55),(20,150,165,15),border_radius=7);pygame.draw.rect(self.screen,GREEN if self.health>50 else RED,(20,150,int(165*self.health/100),15),border_radius=7);self.screen.blit(self.small.render("CAR HEALTH",True,WHITE),(20,174));pygame.draw.rect(self.screen,INK,(R+23,35,160,23),border_radius=11);pygame.draw.rect(self.screen,CYAN,(R+23,35,int(160*p),23),border_radius=11);label(self.screen,self.small,f"{int(p*100):3}%",WHITE,(R+103,47),False);label(self.screen,self.title,f"{int(difficulty_for(self.stage).speed*18)}",WHITE,(890,615));label(self.screen,self.small,"MPH",CYAN,(890,651),False)
-  if self.count>0:label(self.screen,self.big,str(max(1,math.ceil(self.count))) if self.count>.45 else "GO!",GOLD,(W//2,H//2))
- def garage(self):
-  self.screen.fill((10,14,25));pygame.draw.circle(self.screen,(20,45,61),(W//2,350),300);label(self.screen,self.big,"NEON APEX",CYAN,(W//2,75));label(self.screen,self.font,"CHOOSE YOUR CAR",WHITE,(W//2,125),False)
-  for i,car in enumerate(self.sprites):
-   z=1.45 if i==self.selected else .92;im=pygame.transform.smoothscale(car,(int(58*z),int(104*z)));x=175+i*163;q=im.get_rect(center=(x,295));self.screen.blit(im,q)
-   if i==self.selected:pygame.draw.rect(self.screen,CYAN,q.inflate(24,24),3,border_radius=18)
-  label(self.screen,self.title,NAMES[self.selected],GOLD,(W//2,435));label(self.screen,self.small,"<  LEFT / RIGHT TO BROWSE  >",WHITE,(W//2,495),False);pygame.draw.rect(self.screen,CYAN,(350,535,300,58),border_radius=12);label(self.screen,self.font,"ENTER TO RACE",INK,(W//2,564),False);label(self.screen,self.small,"A / D ALSO SELECT  •  ESC TO QUIT",(185,198,215),(W//2,625),False)
- def overlay(self,a,b,c):v=pygame.Surface((W,H),pygame.SRCALPHA);v.fill((4,6,15,205));self.screen.blit(v,(0,0));label(self.screen,self.big,a,c,(W//2,250));label(self.screen,self.font,b,WHITE,(W//2,330),False)
- def event(self,e):
-  if e.type==pygame.QUIT:return False
-  if e.type==pygame.KEYDOWN:
-   if e.key==pygame.K_ESCAPE:
-    if self.state=="menu":return False
-    self.state="menu"
-   elif self.state=="menu":
-    if e.key in (pygame.K_LEFT,pygame.K_a):self.selected=(self.selected-1)%5
-    elif e.key in (pygame.K_RIGHT,pygame.K_d):self.selected=(self.selected+1)%5
-    elif e.key in (pygame.K_RETURN,pygame.K_SPACE):self.start()
-   elif self.state=="play" and e.key==pygame.K_p:self.state="paused"
-   elif self.state=="paused" and e.key==pygame.K_p:self.state="play"
-   elif self.state=="dead" and e.key in (pygame.K_r,pygame.K_RETURN):self.start(self.stage)
-   elif self.state=="clear" and e.key in (pygame.K_RETURN,pygame.K_SPACE):self.start(self.stage+1)
-   elif self.state=="victory" and e.key in (pygame.K_RETURN,pygame.K_SPACE):self.state="menu"
-  return True
- def run(self):
-  run=True
-  while run:
-   dt=min(self.clock.tick(FPS)/1000,.04)
-   for e in pygame.event.get():run=self.event(e) and run
-   if self.state=="play":self.update(dt)
-   if self.state=="menu":self.garage()
-   else:
-    self.world()
-    if self.state=="paused":self.overlay("PAUSED","Press P to continue",GOLD)
-    elif self.state=="dead":self.overlay("WRECKED!","Press R to retry",RED)
-    elif self.state=="clear":self.overlay("STAGE CLEAR!","Press ENTER for the next race",GREEN)
-    elif self.state=="victory":self.overlay("APEX CHAMPION!","All 10 stages conquered — press ENTER",GOLD)
-   pygame.display.flip()
-  pygame.quit()
+    def __init__(self):
+        pygame.init(); pygame.display.set_caption("Prism Rush - 10 Stage Dash")
+        self.screen=pygame.display.set_mode((W,H)); self.clock=pygame.time.Clock()
+        self.big=pygame.font.SysFont("arialblack",60); self.title=pygame.font.SysFont("arialblack",34)
+        self.font=pygame.font.SysFont("consolas",20,bold=True); self.small=pygame.font.SysFont("consolas",15,bold=True)
+        self.state="menu"; self.stage=0; self.choice=0; self.unlocked=1; self.attempt=0; self.offset=0
+        self.particles=[]; self.reset()
+    def reset(self):
+        self.y=GROUND-46; self.vy=0.; self.angle=0.; self.grounded=True; self.time=0.; self.timer=1.5
+        self.hazards=[]; self.trail=[]; self.dead=.0; self.flash=0.
+    def start(self,n):
+        self.stage=n; self.choice=n; self.attempt+=1; self.reset(); self.state="play"
+    @property
+    def player_rect(self): return pygame.Rect(212,int(self.y)+7,32,32)
+    def jump(self):
+        if self.state=="play" and self.grounded:
+            self.vy=-650; self.grounded=False
+            for _ in range(10): self.particles.append([228,GROUND-5,random.uniform(-100,30),random.uniform(-110,-25),.45,STAGES[self.stage].glow,5])
+    def spawn(self):
+        st=STAGES[self.stage]; kinds=["spike","spike","block","double"]+(["fire","fire"] if st.fire else [])
+        kind=random.choice(kinds); x=W+60; self.hazards.append(Hazard(x,kind))
+        if self.stage>=3 and random.random()<.28: self.hazards.append(Hazard(x+145,"spike" if kind!="spike" else "block"))
+        if self.stage>=6 and random.random()<.16: self.hazards.append(Hazard(x+265,"orb"))
+        self.timer=st.gap*random.uniform(.9,1.3)
+    def explode(self):
+        if self.state!="play": return
+        self.state="dead"; self.dead=.85; self.flash=.3; st=STAGES[self.stage]
+        for _ in range(55):
+            a=random.random()*math.tau; v=random.uniform(80,420)
+            self.particles.append([228,self.y+23,math.cos(a)*v,math.sin(a)*v,random.uniform(.45,1),random.choice((st.accent,st.glow,WHITE)),random.randint(3,8)])
+    def update(self,dt):
+        st=STAGES[self.stage]; self.offset=(self.offset+st.speed*dt*.22)%180
+        if self.state=="play":
+            self.time+=dt; self.timer-=dt
+            if self.timer<=0:self.spawn()
+            self.vy+=1720*dt; self.y+=self.vy*dt
+            if self.y>=GROUND-46:self.y=GROUND-46;self.vy=0;self.grounded=True;self.angle=round(self.angle/90)*90
+            else:self.angle=(self.angle+390*dt)%360
+            self.trail.append([210,self.y+23,.42]);self.trail=self.trail[-18:]
+            for h in self.hazards[:]:
+                h.update(dt,st.speed)
+                if h.x < -120:self.hazards.remove(h)
+                elif h.rect.colliderect(self.player_rect):
+                    if h.kind=="orb" and self.vy>-150:self.vy=-760;self.grounded=False;self.hazards.remove(h)
+                    else:self.explode()
+            if self.time>=60:
+                self.unlocked=max(self.unlocked,min(10,self.stage+2))
+                self.state="clear" if self.stage<9 else "victory"
+        elif self.state=="dead":
+            self.dead-=dt
+            if self.dead<=0:self.start(self.stage)
+        for p in self.particles[:]:
+            p[0]+=p[2]*dt;p[1]+=p[3]*dt;p[3]+=420*dt;p[4]-=dt
+            if p[4]<=0:self.particles.remove(p)
+        for t in self.trail:t[0]-=st.speed*dt;t[2]-=dt
+        self.trail=[t for t in self.trail if t[2]>0];self.flash=max(0,self.flash-dt)
+    def background(self):
+        st=STAGES[self.stage if self.state!="menu" else self.choice];self.screen.fill(st.sky)
+        for row in range(3):
+            base=380+row*48;spacing=150+row*30;off=int(self.offset*(row+1)*.32);pts=[(-100,GROUND)]
+            for x in range(-100,W+220,spacing):pts.extend([(x-off,base),(x+spacing//2-off,base-80+row*15)])
+            pts.append((W+150,GROUND));pygame.draw.polygon(self.screen,mix(st.sky,st.ground,.35+row*.18),pts)
+        for x in range(-100,W+200,180):
+            px=x-int(self.offset);pygame.draw.circle(self.screen,mix(st.sky,st.glow,.28),(px,170),54,5)
+            pygame.draw.line(self.screen,mix(st.sky,st.glow,.35),(px,116),(px,GROUND),3)
+        pygame.draw.rect(self.screen,st.ground,(0,GROUND,W,H-GROUND));pygame.draw.line(self.screen,WHITE,(0,GROUND),(W,GROUND),4)
+        pygame.draw.line(self.screen,st.accent,(0,GROUND+8),(W,GROUND+8),5);off=int(self.offset*2)%64
+        for x in range(-64,W+64,64):pygame.draw.line(self.screen,mix(st.ground,st.glow,.33),(x-off,GROUND),(x-off-70,H),2)
+        for y in range(GROUND+28,H,28):pygame.draw.line(self.screen,mix(st.ground,st.accent,.25),(0,y),(W,y),2)
+    def player(self):
+        st=STAGES[self.stage]
+        for x,y,life in self.trail:
+            z=max(2,int(18*life/.42));pygame.draw.rect(self.screen,st.glow,(int(x),int(y-z/2),z,z),border_radius=3)
+        cube=pygame.Surface((54,54),pygame.SRCALPHA);pygame.draw.rect(cube,INK,(2,2,50,50),border_radius=7)
+        pygame.draw.rect(cube,st.accent,(6,6,42,42),border_radius=5);pygame.draw.rect(cube,st.glow,(13,13,28,28),5,border_radius=3)
+        pygame.draw.rect(cube,WHITE,(17,18,7,9));pygame.draw.rect(cube,WHITE,(31,18,7,9));pygame.draw.rect(cube,INK,(18,34,20,5),border_radius=2)
+        rot=pygame.transform.rotate(cube,-self.angle);self.screen.blit(rot,rot.get_rect(center=(228,int(self.y)+23)))
+    def hud(self):
+        st=STAGES[self.stage];p=min(1,self.time/60)
+        pygame.draw.rect(self.screen,INK,(225,22,650,24),border_radius=12);pygame.draw.rect(self.screen,st.accent,(230,27,int(640*p),14),border_radius=7)
+        self.screen.blit(self.small.render(f"STAGE {self.stage+1}/10  {st.name.upper()}",True,WHITE),(18,24))
+        self.screen.blit(self.small.render(f"{int(p*100):02}%",True,WHITE),(890,26));self.screen.blit(self.small.render(f"ATTEMPT {self.attempt}",True,WHITE),(18,57))
+    def menu(self):
+        self.background();veil=pygame.Surface((W,H),pygame.SRCALPHA);veil.fill((5,7,20,150));self.screen.blit(veil,(0,0));st=STAGES[self.choice]
+        label(self.screen,self.big,"PRISM RUSH",st.accent,(W//2,125));label(self.screen,self.title,"TEN STAGE DASH",WHITE,(W//2,185))
+        pygame.draw.rect(self.screen,INK,(310,245,480,90),border_radius=16);label(self.screen,self.title,f"{self.choice+1:02}. {st.name}",st.glow,(W//2,275),False)
+        label(self.screen,self.small,"UNLOCKED" if self.choice<self.unlocked else "LOCKED",WHITE,(W//2,315),False)
+        label(self.screen,self.font,"< LEFT / RIGHT >  SELECT STAGE",WHITE,(W//2,385),False);label(self.screen,self.font,"ENTER TO PLAY",st.accent,(W//2,430),False)
+        label(self.screen,self.small,"SPACE / UP / CLICK = JUMP     P = PAUSE     ESC = MENU",WHITE,(W//2,492),False)
+        label(self.screen,self.small,"Survive each 60-second stage. Dodge spikes, blocks, and fireballs!",st.glow,(W//2,550),False)
+    def overlay(self,head,sub,color):
+        v=pygame.Surface((W,H),pygame.SRCALPHA);v.fill((4,6,18,190));self.screen.blit(v,(0,0))
+        label(self.screen,self.big,head,color,(W//2,265));label(self.screen,self.font,sub,WHITE,(W//2,345),False)
+    def draw(self):
+        if self.state=="menu":self.menu();return
+        self.background();st=STAGES[self.stage]
+        for h in self.hazards:h.draw(self.screen,st)
+        if self.state!="dead":self.player()
+        for p in self.particles:pygame.draw.circle(self.screen,p[5],(int(p[0]),int(p[1])),p[6])
+        self.hud()
+        if self.state=="paused":self.overlay("PAUSED","Press P to keep dashing",st.glow)
+        elif self.state=="clear":self.overlay("STAGE CLEAR!","Press ENTER for the next stage",st.glow)
+        elif self.state=="victory":self.overlay("PRISM MASTER!","All ten stages complete — press ENTER",(255,218,67))
+        if self.flash:
+            f=pygame.Surface((W,H),pygame.SRCALPHA);f.fill((255,255,255,int(180*self.flash/.3)));self.screen.blit(f,(0,0))
+    def event(self,e):
+        if e.type==pygame.QUIT:return False
+        if e.type==pygame.KEYDOWN:
+            if e.key==pygame.K_ESCAPE:
+                if self.state=="menu":return False
+                self.state="menu"
+            elif self.state=="menu":
+                if e.key in (pygame.K_LEFT,pygame.K_a):self.choice=(self.choice-1)%10
+                elif e.key in (pygame.K_RIGHT,pygame.K_d):self.choice=(self.choice+1)%10
+                elif e.key in (pygame.K_RETURN,pygame.K_SPACE) and self.choice<self.unlocked:self.start(self.choice)
+            elif self.state=="play":
+                if e.key in (pygame.K_SPACE,pygame.K_UP,pygame.K_w):self.jump()
+                elif e.key==pygame.K_p:self.state="paused"
+            elif self.state=="paused" and e.key==pygame.K_p:self.state="play"
+            elif self.state=="clear" and e.key in (pygame.K_RETURN,pygame.K_SPACE):self.start(self.stage+1)
+            elif self.state=="victory" and e.key in (pygame.K_RETURN,pygame.K_SPACE):self.state="menu"
+        elif e.type==pygame.MOUSEBUTTONDOWN and e.button==1:self.jump()
+        return True
+    def run(self):
+        running=True
+        while running:
+            dt=min(self.clock.tick(FPS)/1000,.035)
+            for e in pygame.event.get():running=self.event(e) and running
+            if self.state in ("play","dead"):self.update(dt)
+            self.draw();pygame.display.flip()
+        pygame.quit()
 if __name__=="__main__":Game().run()
-
-
-
-
-
-
